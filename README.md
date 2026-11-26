@@ -1,0 +1,23 @@
+# KRYPTOS
+
+A peer-to-peer, post-quantum, censorship-resistant messenger built in Rust and Slint.
+
+## Architecture
+- `crates/app` — Binary entrypoint wiring core and UI
+- `crates/contract` — Shared `UiCommand` and `CoreEvent` types
+- `crates/core` — Application orchestrator
+- `crates/crypto` — PQXDH, Double Ratchet, and Sealed Sender
+- `crates/net` — Multi-transport router (LAN, Arti/Tor, Nym) and blinded DHT
+- `crates/storage` — Local SQLCipher database
+- `crates/ui` — Slint desktop frontend
+
+## Development & Tests
+```bash
+cargo fmt --all -- --check
+```
+```bash
+cargo clippy --workspace --all-targets -- -D warnings
+```
+```bash
+cargo test --workspace
+```

@@ -1,0 +1,24 @@
+# ==============================================================================
+# GLOBAL DEFAULT
+# ==============================================================================
+
+* @pojemucha @Lafisk2 
+
+# ==============================================================================
+# INFRASTRUCTURE & CI/CD
+# ==============================================================================
+
+/.github/                                                             @pojemucha
+Dockerfile*                                                           @pojemucha
+
+# ==============================================================================
+# FRONTEND & BACKEND DIRECTORIES
+# ==============================================================================
+
+/crates/app/                                                 @pojemucha @Lafisk2
+/crates/contract/                                            @pojemucha @Lafisk2
+/crates/core/                                                         @pojemucha
+/crates/crypto/                                                       @pojemucha
+/crates/net/                                                          @pojemucha
+/crates/storage/                                                      @pojemucha
+/crates/ui/                                                             @Lafisk2

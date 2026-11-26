@@ -1,0 +1,20 @@
+# Rust build artifacts
+/target
+
+# Local SQLCipher databases & WAL journals
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Secrets, keys & local test identities
+.env
+*.key
+*.pem
+/dev-data/
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/
