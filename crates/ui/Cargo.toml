@@ -12,6 +12,7 @@ path = "src/lib.rs"
 slint = { workspace = true }
 qrcode = { workspace = true }
 chrono = { workspace = true }
+rfd = "0.15"
 
 [build-dependencies]
 slint-build = { workspace = true }
