@@ -10,3 +10,7 @@ license = "AGPL-3.0-or-later"
 [workspace.dependencies]
 tokio = { version = "1.54.1", features = ["full"] }
 serde = { version = "1.0.229", features = ["derive"] }
+slint = "1.19.0"
+slint-build = "1.19.0"
+qrcode = "0.15.0"
+chrono = "0.4"

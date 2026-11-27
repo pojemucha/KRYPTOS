@@ -1,0 +1,1324 @@
+import { LineEdit, ScrollView, ListView } from "std-widgets.slint";
+
+export struct MessageData {
+    text: string,
+    outgoing: bool,
+    display-date: string,
+    sender: string,
+    is-group: bool,
+}
+
+export struct ChatData {
+    name: string,
+    last-message: string,
+    time: string,
+    unread: int,
+    avatar-letter: string,
+    avatar-color: color,
+    is-group: bool,
+}
+
+export global Palette {
+    in-out property <color> matrix-green: #03D26F;
+    in-out property <color> matrix-dim: #014651;
+    in-out property <color> matrix-bg: #161514;
+    in-out property <color> matrix-panel: #1A1A18;
+    in-out property <color> matrix-line: #2A2A28;
+    in-out property <color> matrix-text: #EAF4F4;
+    in-out property <color> matrix-warn: #CEF431;
+    in-out property <int> theme-index: 3;
+}
+
+// ─────────────────────────── WELCOME ───────────────────────────
+
+component WelcomeScreen inherits Rectangle {
+    callback start();
+    background: Palette.matrix-bg;
+
+    HorizontalLayout {
+        for i in 20: Rectangle {
+            width: 14px; height: 100%; background: transparent;
+            VerticalLayout {
+                spacing: 8px;
+                for j in 10: Text {
+                    text: Math.mod(i * 7 + j * 13, 2) == 0 ? "0" : "1";
+                    color: Palette.matrix-green;
+                    font-size: 12px;
+                    horizontal-alignment: TextHorizontalAlignment.center;
+                    opacity: 0.08 + 0.05 * Math.mod(i + j, 3);
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: LayoutAlignment.center;
+        spacing: 32px;
+
+        Rectangle {
+            width: 130px; height: 130px; border-radius: 65px;
+            background: transparent; border-width: 2px; border-color: Palette.matrix-green;
+            Text {
+                text: "K"; color: Palette.matrix-green; font-size: 60px; font-weight: 700;
+                horizontal-alignment: TextHorizontalAlignment.center;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+        Text {
+            text: "KRYPTOS"; color: Palette.matrix-green; font-size: 40px; font-weight: 700;
+            letter-spacing: 12px; horizontal-alignment: TextHorizontalAlignment.center;
+        }
+        Text {
+            text: "secure peer-to-peer messenger"; color: Palette.matrix-text; font-size: 13px;
+            letter-spacing: 3px; horizontal-alignment: TextHorizontalAlignment.center; opacity: 0.7;
+        }
+        Rectangle {
+            width: 220px; height: 56px; border-radius: 28px; background: Palette.matrix-green;
+            TouchArea { clicked => { root.start(); } }
+            HorizontalLayout {
+                alignment: LayoutAlignment.center; spacing: 10px;
+                Text { text: "▶"; color: Palette.matrix-bg; font-size: 20px; vertical-alignment: TextVerticalAlignment.center; }
+                Text {
+                    text: "ЗАПУСТИТЬ"; color: Palette.matrix-bg; font-size: 16px; font-weight: 700;
+                    letter-spacing: 2px; vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────── BOOT ───────────────────────────
+
+component MatrixColumn inherits Rectangle {
+    in property <int> seed: 0;
+    in property <int> tick: 0;
+    width: 14px; height: 100%; background: transparent;
+    property <[string]> chars: [
+        "0","1","ア","イ","ウ","エ","オ","カ","キ","ク","#","$","%","&","*","+","/","<",">","?",
+        "A","B","C","D","E","F","G","H","K","R","Y","P","T","O","S"
+    ];
+    VerticalLayout {
+        spacing: 6px; alignment: LayoutAlignment.start;
+        for i in 12: Text {
+            text: chars[Math.mod(seed + i * 7 + tick / 3, chars.length)];
+            color: Palette.matrix-green;
+            font-size: 14px; horizontal-alignment: TextHorizontalAlignment.center;
+            opacity: i == 0 ? 1.0 : 1.0 - i * 0.07;
+        }
+    }
+}
+
+component ScanLine inherits Rectangle {
+    in property <length> area-height: 600px;
+    in property <length> y-pos: 0px;
+    y: y-pos; height: 2px; width: 100%;
+    background: @linear-gradient(90deg, transparent, Palette.matrix-green, transparent);
+    opacity: 0.8;
+}
+
+component BootScreen inherits Rectangle {
+    in property <float> progress: 0.0;
+    background: Palette.matrix-bg;
+
+    HorizontalLayout {
+        for i in 30: MatrixColumn {
+            seed: i * 11;
+            tick: Math.mod(animation-tick() / 1ms / 2, 10000);
+        }
+    }
+    ScanLine {
+        area-height: root.height;
+        y-pos: Math.mod(animation-tick() / 1ms, 2200) / 2200 * root.height;
+    }
+    VerticalLayout {
+        alignment: LayoutAlignment.center; spacing: 24px;
+
+        Rectangle {
+            width: 110px; height: 110px; border-radius: 55px;
+            background: transparent; border-width: 2px; border-color: Palette.matrix-green;
+            Text {
+                text: "◯"; color: Palette.matrix-green; font-size: 110px;
+                horizontal-alignment: TextHorizontalAlignment.center;
+                vertical-alignment: TextVerticalAlignment.center;
+                opacity: 0.25 + 0.15 * Math.sin(animation-tick() / 1ms / 300 * 1deg);
+            }
+            Text {
+                text: "K"; color: Palette.matrix-green; font-size: 48px; font-weight: 700;
+                horizontal-alignment: TextHorizontalAlignment.center;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+        Text {
+            text: "KRYPTOS"; color: Palette.matrix-green; font-size: 36px; font-weight: 700;
+            letter-spacing: 8px; horizontal-alignment: TextHorizontalAlignment.center;
+            opacity: root.progress < 0.25 ? 0 : Math.min((root.progress - 0.25) / 0.5, 1.0);
+        }
+        Text {
+            text: "INITIALIZING SECURE CHANNEL" + (
+                root.progress < 0.2 ? "" : root.progress < 0.4 ? "." :
+                root.progress < 0.6 ? ".." : root.progress < 0.8 ? "..." : ""
+            );
+            color: Palette.matrix-text; font-size: 14px; letter-spacing: 2px;
+            horizontal-alignment: TextHorizontalAlignment.center;
+            opacity: root.progress < 0.1 ? 0 : 1;
+        }
+        Rectangle {
+            width: 240px; height: 4px; background: Palette.matrix-line; border-radius: 2px;
+            Rectangle {
+                width: 240px * root.progress; height: 4px;
+                background: Palette.matrix-green; border-radius: 2px;
+            }
+        }
+        Text {
+            text: Math.round(root.progress * 100) + "%"; color: Palette.matrix-green;
+            font-size: 12px; horizontal-alignment: TextHorizontalAlignment.center;
+        }
+    }
+}
+
+// ─────────────────────────── СПИСОК ЧАТОВ ───────────────────────────
+
+component ChatListItem inherits Rectangle {
+    in property <ChatData> data;
+    callback clicked();
+
+    height: 64px;
+    background: Palette.matrix-bg;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        Rectangle {
+            width: 44px; height: 44px; border-radius: 4px;
+            background: transparent;
+            border-width: 1px;
+            border-color: Palette.matrix-green;
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+                Text {
+                    text: root.data.avatar-letter;
+                    color: Palette.matrix-green;
+                    font-size: 20px; font-weight: 700;
+                    horizontal-alignment: TextHorizontalAlignment.center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            spacing: 2px;
+
+            Text {
+                text: "> " + root.data.name;
+                color: Palette.matrix-green;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.data.last-message;
+                color: Palette.matrix-dim;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            spacing: 4px;
+            cross-axis-alignment: CrossAxisAlignment.end;
+
+            Text {
+                text: root.data.time;
+                color: root.data.unread > 0 ? Palette.matrix-warn : Palette.matrix-dim;
+                font-size: 11px;
+                horizontal-alignment: TextHorizontalAlignment.end;
+            }
+
+            if root.data.unread > 0: Rectangle {
+                width: 20px; height: 16px; border-radius: 2px;
+                background: Palette.matrix-warn;
+                Text {
+                    text: root.data.unread;
+                    color: Palette.matrix-bg; font-size: 11px; font-weight: 700;
+                    horizontal-alignment: TextHorizontalAlignment.center;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        x: 12px;
+        width: parent.width - 24px;
+        background: Palette.matrix-line;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ChatListScreen inherits Rectangle {
+    in property <[ChatData]> chats;
+    in-out property <string> search-query: "";
+    in property <string> my-avatar-letter: "K";
+    callback open-chat(int);
+    callback open-settings();
+    callback open-qr();
+    callback open-profile();
+    callback search-changed(string);
+
+    background: Palette.matrix-bg;
+
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Palette.matrix-bg;
+            border-width: 1px;
+            border-color: Palette.matrix-line;
+
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 0px;
+                spacing: 0px;
+
+                Rectangle {
+                    width: 44px;
+                    height: 48px;
+                    background: transparent;
+                    TouchArea { clicked => { root.open-profile(); } }
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+                        Rectangle {
+                            width: 32px; height: 32px; border-radius: 4px;
+                            background: transparent;
+                            border-width: 1px;
+                            border-color: Palette.matrix-green;
+                            Text {
+                                text: root.my-avatar-letter;
+                                color: Palette.matrix-green;
+                                font-size: 16px; font-weight: 700;
+                                horizontal-alignment: TextHorizontalAlignment.center;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "kryptos@node:~$ ls chats/";
+                    color: Palette.matrix-green;
+                    font-size: 15px;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+
+                HorizontalLayout {
+                    alignment: LayoutAlignment.end;
+                    spacing: 0px;
+
+                    Rectangle {
+                        width: 48px; height: 48px;
+                        background: transparent;
+                        TouchArea { clicked => { root.open-qr(); } }
+                        Text {
+                            text: "▦"; color: Palette.matrix-green; font-size: 20px;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                    Rectangle { width: 1px; height: 100%; background: Palette.matrix-line; }
+                    Rectangle {
+                        width: 48px; height: 48px;
+                        background: transparent;
+                        TouchArea { clicked => { root.open-settings(); } }
+                        Text {
+                            text: "⚙"; color: Palette.matrix-green; font-size: 20px;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 40px;
+            background: Palette.matrix-panel;
+            HorizontalLayout {
+                padding: 6px;
+                Rectangle {
+                    border-radius: 2px;
+                    background: Palette.matrix-bg;
+                    border-width: 1px;
+                    border-color: Palette.matrix-line;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        Text {
+                            text: "🔍";
+                            color: Palette.matrix-dim;
+                            font-size: 14px;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                        LineEdit {
+                            text <=> root.search-query;
+                            placeholder-text: "поиск...";
+                            edited(text) => {
+                                root.search-changed(text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ScrollView {
+            VerticalLayout {
+                alignment: LayoutAlignment.start;
+                for chat[index] in chats: ChatListItem {
+                    data: chat;
+                    clicked => { root.open-chat(index); }
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────── ЧАТ ───────────────────────────
+
+component MessageBubble inherits Rectangle {
+    in property <MessageData> data;
+
+    width: msg-layout.preferred-width + 16px;
+    height: msg-layout.preferred-height + 12px;
+    background: Palette.matrix-bg;
+
+    HorizontalLayout {
+        msg-layout := HorizontalLayout {
+            padding: 6px;
+            spacing: 6px;
+
+            Text {
+                text: root.data.outgoing ? "<" : ">";
+                color: root.data.outgoing ? Palette.matrix-green : Palette.matrix-dim;
+                font-size: 14px;
+                font-weight: 700;
+                vertical-alignment: TextVerticalAlignment.top;
+            }
+
+            VerticalLayout {
+                spacing: 2px;
+
+                if root.data.is-group && root.data.sender != "" : Text {
+                    text: root.data.sender + "[" + root.data.display-date + "]";
+                    color: Palette.matrix-dim;
+                    font-size: 11px;
+                }
+
+                Text {
+                    text: root.data.text;
+                    color: root.data.outgoing ? Palette.matrix-text : Palette.matrix-dim;
+                    wrap: word-wrap;
+                    font-size: 14px;
+                }
+
+                if !root.data.is-group : Text {
+                    text: root.data.display-date;
+                    color: Palette.matrix-line;
+                    font-size: 10px;
+                }
+            }
+        }
+    }
+}
+
+component ChatHeader inherits Rectangle {
+    in property <string> title: "Kryptos";
+    in property <string> subtitle: "в сети";
+    in property <string> avatar-letter: "K";
+    callback back();
+    callback open-contact();
+
+    height: 48px;
+    background: Palette.matrix-bg;
+    border-width: 1px;
+    border-color: Palette.matrix-line;
+
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 8px; spacing: 8px;
+        alignment: LayoutAlignment.start;
+
+        TouchArea {
+            width: 32px;
+            clicked => { root.back(); }
+            Text {
+                text: "<"; color: Palette.matrix-green; font-size: 20px; font-weight: 700;
+                vertical-alignment: TextVerticalAlignment.center;
+                horizontal-alignment: TextHorizontalAlignment.center;
+            }
+        }
+
+        Rectangle {
+            width: 32px; height: 32px; border-radius: 4px;
+            background: transparent;
+            border-width: 1px;
+            border-color: Palette.matrix-green;
+
+            TouchArea {
+                clicked => { root.open-contact(); }
+            }
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+                Text {
+                    text: root.avatar-letter;
+                    color: Palette.matrix-green; font-size: 16px; font-weight: 700;
+                    horizontal-alignment: TextHorizontalAlignment.center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            Text {
+                text: root.title;
+                color: Palette.matrix-green; font-size: 15px; font-weight: 600;
+            }
+            Text {
+                text: "@ " + root.subtitle;
+                color: Palette.matrix-dim; font-size: 11px;
+            }
+        }
+    }
+}
+
+component InputBar inherits Rectangle {
+    in-out property <string> text;
+    in-out property <bool> attach-open: false;
+    callback send();
+    callback toggle-attach();
+
+    height: 48px;
+    background: Palette.matrix-bg;
+    border-width: 1px;
+    border-color: Palette.matrix-line;
+
+    HorizontalLayout {
+        padding: 6px; spacing: 6px;
+
+        Rectangle {
+            width: 32px; height: 32px; border-radius: 2px;
+            background: Palette.matrix-panel;
+            border-width: 1px; border-color: Palette.matrix-line;
+            TouchArea { clicked => { root.toggle-attach(); } }
+            Text {
+                text: "+"; color: Palette.matrix-green; font-size: 18px; font-weight: 700;
+                horizontal-alignment: TextHorizontalAlignment.center;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+
+        Text {
+            text: ">";
+            color: Palette.matrix-green;
+            font-size: 16px;
+            font-weight: 700;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        Rectangle {
+            border-radius: 2px;
+            background: Palette.matrix-panel;
+            border-width: 1px;
+            border-color: Palette.matrix-line;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px;
+                LineEdit {
+                    text <=> root.text;
+                    placeholder-text: "введите сообщение...";
+                }
+            }
+        }
+
+        Rectangle {
+            width: 32px; height: 32px; border-radius: 2px;
+            background: Palette.matrix-green;
+            TouchArea { clicked => { root.send(); } }
+            Text {
+                text: "↵"; color: Palette.matrix-bg; font-size: 16px; font-weight: 700;
+                horizontal-alignment: TextHorizontalAlignment.center;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+    }
+}
+
+// ─────────────────────────── ПРОФИЛЬ КОНТАКТА ───────────────────────────
+
+component ContactProfile inherits Rectangle {
+    in property <string> contact-name: "Contact";
+    in property <string> contact-letter: "K";
+    in property <[MessageData]> messages;
+    in-out property <int> tab: 0;
+    callback close();
+    callback open-rename();
+
+    background: Palette.matrix-bg;
+
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Palette.matrix-bg;
+            border-width: 1px; border-color: Palette.matrix-line;
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 8px;
+                TouchArea {
+                    width: 32px;
+                    clicked => { root.close(); }
+                    Text {
+                        text: "<"; color: Palette.matrix-green; font-size: 20px; font-weight: 700;
+                        vertical-alignment: TextVerticalAlignment.center;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+                Text {
+                    text: "contact info";
+                    color: Palette.matrix-green; font-size: 15px;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+
+        ScrollView {
+            VerticalLayout {
+                padding: 20px; spacing: 16px;
+
+                Rectangle {
+                    width: 88px; height: 88px; border-radius: 8px;
+                    background: transparent;
+                    border-width: 2px; border-color: Palette.matrix-green;
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+                        Text {
+                            text: root.contact-letter;
+                            color: Palette.matrix-green;
+                            font-size: 44px; font-weight: 700;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                        }
+                    }
+                }
+                Text {
+                    text: root.contact-name;
+                    color: Palette.matrix-green;
+                    font-size: 20px; font-weight: 700;
+                }
+
+                Rectangle {
+                    height: 36px;
+                    background: Palette.matrix-panel;
+                    border-width: 1px; border-color: Palette.matrix-line;
+                    border-radius: 2px;
+                    TouchArea { clicked => { root.open-rename(); } }
+                    Text {
+                        text: "✎ редактировать";
+                        color: Palette.matrix-text; font-size: 13px;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                        vertical-alignment: TextVerticalAlignment.center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 36px;
+                        background: root.tab == 0 ? Palette.matrix-panel : transparent;
+                        border-width: 1px;
+                        border-color: root.tab == 0 ? Palette.matrix-green : Palette.matrix-line;
+                        TouchArea { clicked => { root.tab = 0; } }
+                        Text {
+                            text: "медиа";
+                            color: root.tab == 0 ? Palette.matrix-green : Palette.matrix-dim;
+                            font-size: 13px; font-weight: 600;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                    Rectangle {
+                        height: 36px;
+                        background: root.tab == 1 ? Palette.matrix-panel : transparent;
+                        border-width: 1px;
+                        border-color: root.tab == 1 ? Palette.matrix-green : Palette.matrix-line;
+                        TouchArea { clicked => { root.tab = 1; } }
+                        Text {
+                            text: "файлы";
+                            color: root.tab == 1 ? Palette.matrix-green : Palette.matrix-dim;
+                            font-size: 13px; font-weight: 600;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                }
+
+                if root.tab == 0 : VerticalLayout {
+                    spacing: 6px;
+                    for msg in messages: Rectangle {
+                        visible: msg.text == "[фото]" || msg.text == "[медиа]";
+                        height:44px;
+                        background: Palette.matrix-panel;
+                        border-width: 1px; border-color: Palette.matrix-line;
+                        border-radius: 2px;
+                        HorizontalLayout {
+                            padding: 8px; spacing: 8px;
+                            Text {
+                                text: msg.text == "[фото]" ? "🖼" : "▶";
+                                color: Palette.matrix-green; font-size: 18px;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                            Text {
+                                text: msg.text;
+                                color: Palette.matrix-text; font-size: 13px;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                            Text {
+                                text: msg.display-date;
+                                color: Palette.matrix-dim; font-size: 10px;
+                                horizontal-alignment: TextHorizontalAlignment.end;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                        }
+                    }
+                }
+
+                if root.tab == 1 : VerticalLayout {
+                    spacing: 6px;
+                    for msg in messages: Rectangle {
+                        visible: msg.text == "[файл]";
+                        height:44px;
+                        background: Palette.matrix-panel;
+                        border-width: 1px; border-color: Palette.matrix-line;
+                        border-radius: 2px;
+                        HorizontalLayout {
+                            padding: 8px; spacing: 8px;
+                            Text {
+                                text: "📎";
+                                color: Palette.matrix-green; font-size: 18px;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                            Text {
+                                text: msg.text;
+                                color: Palette.matrix-text; font-size: 13px;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                            Text {
+                                text: msg.display-date;
+                                color: Palette.matrix-dim; font-size: 10px;
+                                horizontal-alignment: TextHorizontalAlignment.end;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ChatScreen inherits Rectangle {
+    in property <string> chat-title;
+    in property <string> chat-avatar-letter: "K";
+    in property <[MessageData]> messages;
+    in-out property <string> input-text;
+    in property <int> last-message-index: 0;
+    in-out property <bool> renaming: false;
+    in-out property <bool> contact-open: false;
+    in-out property <string> edit-name: "";
+    in-out property <string> edit-letter: "";
+    in-out property <bool> attach-open: false;
+    callback back();
+    callback send();
+    callback scroll-to-bottom();
+    callback save-peer(string, string);
+    callback attach-photo();
+    callback attach-file();
+    callback attach-media();
+
+    background: Palette.matrix-bg;
+
+    VerticalLayout {
+        ChatHeader {
+            title: root.chat-title;
+            avatar-letter: root.chat-avatar-letter;
+            back => { root.back(); }
+            open-contact => { root.contact-open = true; }
+        }
+
+        msg-list := ListView {
+            for msg in messages: HorizontalLayout {
+                alignment: msg.outgoing ? LayoutAlignment.end : LayoutAlignment.start;
+                MessageBubble { data: msg; }
+            }
+        }
+
+        if root.attach-open : Rectangle {
+            height: 84px;
+            background: Palette.matrix-panel;
+            border-width: 1px; border-color: Palette.matrix-line;
+
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 20px;
+                alignment: LayoutAlignment.center;
+
+                VerticalLayout {
+                    spacing: 4px;
+                    Rectangle {
+                        width: 44px; height: 44px; border-radius: 22px;
+                        background: Palette.matrix-green;
+                        TouchArea { clicked => { root.attach-photo(); } }
+                        Text {
+                            text: "🖼"; color: Palette.matrix-bg; font-size: 20px;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                    Text {
+                        text: "фото"; color: Palette.matrix-dim; font-size: 10px;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 4px;
+                    Rectangle {
+                        width: 44px; height: 44px; border-radius: 22px;
+                        background: Palette.matrix-green;
+                        TouchArea { clicked => { root.attach-file(); } }
+                        Text {
+                            text: "📎"; color: Palette.matrix-bg; font-size: 20px;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                    Text {
+                        text: "файл"; color: Palette.matrix-dim; font-size: 10px;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 4px;
+                    Rectangle {
+                        width: 44px; height: 44px; border-radius: 22px;
+                        background: Palette.matrix-green;
+                        TouchArea { clicked => { root.attach-media(); } }
+                        Text {
+                            text: "▶"; color: Palette.matrix-bg; font-size: 20px;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                    }
+                    Text {
+                        text: "медиа"; color: Palette.matrix-dim; font-size: 10px;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+            }
+        }
+
+        InputBar {
+            text <=> root.input-text;
+            attach-open: root.attach-open;
+            send => { root.send(); }
+            toggle-attach => { root.attach-open = !root.attach-open; }
+        }
+    }
+
+    // профиль контакта
+    if root.contact-open : ContactProfile {
+        contact-name: root.chat-title;
+        contact-letter: root.chat-avatar-letter;
+        messages: root.messages;
+        close => { root.contact-open = false; }
+        open-rename => {
+            root.contact-open = false;
+            root.edit-name = root.chat-title;
+            root.edit-letter = root.chat-avatar-letter;
+            root.renaming = true;
+        }
+    }
+
+    // оверлей переименования
+    if root.renaming : Rectangle {
+        background: #00000080;
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            Rectangle {
+                width: 300px;
+                background: Palette.matrix-bg;
+                border-width: 1px; border-color: Palette.matrix-green;
+                border-radius: 4px;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px;
+                    Text { text: "> rename contact"; color: Palette.matrix-dim; font-size: 12px; }
+                    LineEdit {
+                        text <=> root.edit-name;
+                        placeholder-text: "имя";
+                    }
+                    LineEdit {
+                        text <=> root.edit-letter;
+                        placeholder-text: "буква аватара";
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            height: 36px;
+                            background: Palette.matrix-panel;
+                            border-width: 1px; border-color: Palette.matrix-line;
+                            TouchArea { clicked => { root.renaming = false; } }
+                            Text {
+                                text: "отмена"; color: Palette.matrix-text;
+                                horizontal-alignment: TextHorizontalAlignment.center;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                        }
+                        Rectangle {
+                            height: 36px;
+                            background: Palette.matrix-green;
+                            TouchArea { clicked => {
+                                root.save-peer(root.edit-name, root.edit-letter);
+                                root.renaming = false;
+                            } }
+                            Text {
+                                text: "ok"; color: Palette.matrix-bg;
+                                horizontal-alignment: TextHorizontalAlignment.center;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public function do-scroll-to-bottom() {
+        if root.last-message-index >= 0 {
+            msg-list.ensure-row-visible(root.last-message-index, ScrollBehavior.instant);
+        }
+    }
+}
+
+// ─────────────────────────── PROFILE ───────────────────────────
+
+component ProfileScreen inherits Rectangle {
+    in-out property <string> my-name: "anon";
+    in-out property <string> my-avatar-letter: "K";
+    in property <string> my-peer-id: "";
+    callback back();
+    callback save(string, string);
+
+    background: Palette.matrix-bg;
+
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Palette.matrix-bg;
+            border-width: 1px; border-color: Palette.matrix-line;
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 8px;
+                TouchArea {
+                    width: 32px;
+                    clicked => { root.back(); }
+                    Text {
+                        text: "<"; color: Palette.matrix-green; font-size: 20px; font-weight: 700;
+                        vertical-alignment: TextVerticalAlignment.center;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+                Text {
+                    text: "profile";
+                    color: Palette.matrix-green; font-size: 15px;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+
+        ScrollView {
+            VerticalLayout {
+                padding: 24px; spacing: 20px;
+
+                Rectangle {
+                    width: 96px; height: 96px; border-radius: 8px;
+                    background: transparent;
+                    border-width: 2px; border-color: Palette.matrix-green;
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+                        Text {
+                            text: root.my-avatar-letter;
+                            color: Palette.matrix-green;
+                            font-size: 48px; font-weight: 700;
+                            horizontal-alignment: TextHorizontalAlignment.center;
+                        }
+                    }
+                }
+
+                Text { text: "> display name"; color: Palette.matrix-dim; font-size: 12px; }
+                Rectangle {
+                    height: 40px;
+                    background: Palette.matrix-panel;
+                    border-width: 1px; border-color: Palette.matrix-line;
+                    border-radius: 2px;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px;
+                        LineEdit {
+                            text <=> root.my-name;
+                            placeholder-text: "anon12314";
+                        }
+                    }
+                }
+
+                Text { text: "> avatar letter"; color: Palette.matrix-dim; font-size: 12px; }
+                Rectangle {
+                    height: 40px;
+                    background: Palette.matrix-panel;
+                    border-width: 1px; border-color: Palette.matrix-line;
+                    border-radius: 2px;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px;
+                        LineEdit {
+                            text <=> root.my-avatar-letter;
+                            placeholder-text: "K";
+                        }
+                    }
+                }
+
+                Text { text: "> peer id (read-only)"; color: Palette.matrix-dim; font-size: 12px; }
+                Rectangle {
+                    height: 40px;
+                    background: Palette.matrix-panel;
+                    border-width: 1px; border-color: Palette.matrix-line;
+                    border-radius: 2px;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px;
+                        Text {
+                            text: root.my-peer-id;
+                            color: Palette.matrix-text;
+                            font-size: 11px;
+                            vertical-alignment: TextVerticalAlignment.center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 44px;
+                    background: Palette.matrix-green;
+                    border-radius: 2px;
+                    TouchArea {
+                        clicked => { root.save(root.my-name, root.my-avatar-letter); }
+                    }
+                    Text {
+                        text: "сохранить";
+                        color: Palette.matrix-bg;
+                        font-size: 14px; font-weight: 700;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                        vertical-alignment: TextVerticalAlignment.center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────── SETTINGS ───────────────────────────
+
+component SettingsScreen inherits Rectangle {
+    callback back();
+    callback theme-changed(int);
+    in property <int> current-theme: 3;
+
+    background: Palette.matrix-bg;
+
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Palette.matrix-bg;
+            border-width: 1px; border-color: Palette.matrix-line;
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 8px;
+                TouchArea {
+                    width: 32px;
+                    clicked => { root.back(); }
+                    Text {
+                        text: "<"; color: Palette.matrix-green; font-size: 20px; font-weight: 700;
+                        vertical-alignment: TextVerticalAlignment.center;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+                Text {
+                    text: "settings";
+                    color: Palette.matrix-green; font-size: 15px;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+
+        ScrollView {
+            VerticalLayout {
+                padding: 24px; spacing: 20px;
+
+                Rectangle {
+                    width: 280px; height: 48px;
+                    background: Palette.matrix-panel;
+                    border-width: 1px; border-color: Palette.matrix-line;
+                    border-radius: 2px;
+                    HorizontalLayout {
+                        padding: 12px;
+                        Text {
+                            text: "auto-connect";
+                            color: Palette.matrix-text; font-size: 13px;
+                            vertical-alignment: TextVerticalAlignment.center;
+                        }
+                        Rectangle {
+                            width: 36px; height: 20px; border-radius: 10px;
+                            background: Palette.matrix-green;
+                            HorizontalLayout {
+                                alignment: LayoutAlignment.end;
+                                Rectangle {
+                                    width: 18px; height: 18px; border-radius: 9px;
+                                    background: Palette.matrix-bg;
+                                    y: 1px;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "> theme";
+                    color: Palette.matrix-dim;
+                    font-size: 13px;
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+
+                    for theme[idx] in [
+                        { name: "Vice City",     c1: #FF5CA8, c2: #00F0FF, c3: #BC6CFF,   c4: #FFB86B, c5: #0B0F2B },
+                        { name: "Helvetica",     c1: #FE2E4B, c2: #0F0E0E, c3: #161316,  c4: #4B4A4B, c5: #FFFFFF },
+                        { name: "Cobalt",        c1: #0B0F14, c2: #0B1A5C, c3: #2F5BFF,  c4: #D4F53C, c5: #FFFFFF },
+                        { name: "Terminal Mint", c1: #03D26F, c2: #014651, c3: #EAF4F4,  c4: #CEF431, c5: #161514 },
+                        { name: "Slate Lime",    c1: #1F2A44, c2: #E1FF7C, c3: #4AD1B0,  c4: #DBDBDB, c5: #2E2E2E },
+                    ] : Rectangle {
+                        height: 48px;
+                        background: root.current-theme == idx ? Palette.matrix-panel : transparent;
+                        border-width: 1px;
+                        border-color: root.current-theme == idx ? Palette.matrix-green : Palette.matrix-line;
+                        border-radius: 2px;
+
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 2px;
+                                for col in [theme.c1, theme.c2, theme.c3, theme.c4, theme.c5] : Rectangle {
+                                    width: 12px; height: 24px;
+                                    background: col;
+                                    border-radius: 1px;
+                                }
+                            }
+
+                            Text {
+                                text: theme.name;
+                                color: Palette.matrix-text;
+                                font-size: 13px;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+
+                            Text {
+                                text: root.current-theme == idx ? "●" : "○";
+                                color: Palette.matrix-green;
+                                font-size: 14px;
+                                horizontal-alignment: TextHorizontalAlignment.end;
+                                vertical-alignment: TextVerticalAlignment.center;
+                            }
+                        }
+
+                        TouchArea {
+                            clicked => { root.theme-changed(idx); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────── QR ───────────────────────────
+
+component QrScreen inherits Rectangle {
+    in property <image> qr-code;
+    in property <string> peer-id: "";
+    callback back();
+
+    background: Palette.matrix-bg;
+
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Palette.matrix-bg;
+            border-width: 1px; border-color: Palette.matrix-line;
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 8px;
+                TouchArea {
+                    width: 32px;
+                    clicked => { root.back(); }
+                    Text {
+                        text: "<"; color: Palette.matrix-green; font-size: 20px; font-weight: 700;
+                        vertical-alignment: TextVerticalAlignment.center;
+                        horizontal-alignment: TextHorizontalAlignment.center;
+                    }
+                }
+                Text {
+                    text: "qr connect";
+                    color: Palette.matrix-green; font-size: 15px;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: 24px; spacing: 20px;
+            alignment: LayoutAlignment.center;
+
+            Text {
+                text: "> scan to connect";
+                color: Palette.matrix-dim; font-size: 13px;
+            }
+
+            Rectangle {
+                width: 200px; height: 200px;
+                background: white;
+                border-radius: 4px;
+                Image {
+                    source: root.qr-code;
+                    width: 100%; height: 100%;
+                }
+            }
+
+            Text {
+                text: root.peer-id;
+                color: Palette.matrix-dim; font-size: 10px;
+                wrap: word-wrap;
+                horizontal-alignment: TextHorizontalAlignment.center;
+            }
+        }
+    }
+}
+
+// ─────────────────────────── ГЛАВНОЕ ОКНО ───────────────────────────
+
+export component KryptosApp inherits Window {
+    title: "Kryptos";
+    preferred-width: 400px;
+    preferred-height: 720px;
+    background: Palette.matrix-bg;
+
+    in-out property <string> input-text: "";
+    in-out property <[MessageData]> messages: [];
+    in-out property <[ChatData]> chats: [];
+    in-out property <string> app-state: "welcome";
+    in-out property <float> boot-progress: 0.0;
+    in-out property <int> active-chat: -1;
+    in-out property <int> last-message-index: 0;
+    in-out property <string> search-query: "";
+    in property <image> qr-code;
+    in property <string> peer-id: "";
+
+    in-out property <string> my-name: "anon";
+    in-out property <string> my-avatar-letter: "K";
+    in-out property <string> chat-title: "";
+    in-out property <string> chat-avatar-letter: "K";
+
+    callback send();
+    callback start-boot();
+    callback open-chat(int);
+    callback back-to-list();
+    callback open-settings();
+    callback back-from-settings();
+    callback open-qr();
+    callback back-from-qr();
+    callback scroll-to-bottom();
+    callback search-changed(string);
+    callback theme-changed(int);
+    callback open-profile();
+    callback back-from-profile();
+    callback save-profile(string, string);
+    callback save-peer(string, string, string);
+    callback attach-photo();
+    callback attach-file();
+    callback attach-media();
+
+    if root.app-state == "welcome": WelcomeScreen {
+        start => { root.start-boot(); }
+    }
+
+    if root.app-state == "booting": BootScreen {
+        progress: root.boot-progress;
+    }
+
+    if root.app-state == "ready" && root.active-chat == -1: ChatListScreen {
+        chats: root.chats;
+        search-query <=> root.search-query;
+        my-avatar-letter: root.my-avatar-letter;
+        open-chat(i) => { root.open-chat(i); }
+        open-settings => { root.open-settings(); }
+        open-qr => { root.open-qr(); }
+        open-profile => { root.open-profile(); }
+        search-changed(t) => { root.search-changed(t); }
+    }
+
+    if root.app-state == "ready" && root.active-chat >= 0: ChatScreen {
+        chat-title: root.chat-title;
+        chat-avatar-letter: root.chat-avatar-letter;
+        messages: root.messages;
+        input-text <=> root.input-text;
+        last-message-index: root.last-message-index;
+        back => { root.back-to-list(); }
+        send => { root.send(); }
+        scroll-to-bottom => { root.scroll-to-bottom(); }
+        save-peer(n, l) => { root.save-peer(root.chat-title, n, l); }
+        attach-photo => { root.attach-photo(); }
+        attach-file => { root.attach-file(); }
+        attach-media => { root.attach-media(); }
+    }
+
+    if root.app-state == "profile": ProfileScreen {
+        my-name <=> root.my-name;
+        my-avatar-letter <=> root.my-avatar-letter;
+        my-peer-id: root.peer-id;
+        back => { root.back-from-profile(); }
+        save(n, l) => { root.save-profile(n, l); }
+    }
+
+    if root.app-state == "settings": SettingsScreen {
+        current-theme: Palette.theme-index;
+        back => { root.back-from-settings(); }
+        theme-changed(i) => { root.theme-changed(i); }
+    }
+
+    if root.app-state == "qr": QrScreen {
+        qr-code: root.qr-code;
+        peer-id: root.peer-id;
+        back => { root.back-from-qr(); }
+    }
+}

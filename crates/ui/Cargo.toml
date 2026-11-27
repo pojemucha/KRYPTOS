@@ -1,5 +1,17 @@
 [package]
 name = "kryptos-ui"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+
+[lib]
+name = "kryptos_ui"
+path = "src/lib.rs"
+
+[dependencies]
+slint = { workspace = true }
+qrcode = { workspace = true }
+chrono = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }
