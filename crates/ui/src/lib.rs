@@ -1,6 +1,6 @@
 slint::include_modules!();
 
-use chrono::{Duration, Local};
+use chrono::Local;
 use kryptos_net::{NetEvent, spawn_mdns_scanner};
 use rusqlite::Connection;
 use slint::{FilterModel, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
@@ -47,8 +47,6 @@ fn set_trusted(conn: &Connection, peer_id: &str, trusted: bool) {
     )
     .ok();
 }
-
-// ─────────────────────────── Темы ───────────────────────────
 
 #[derive(Clone)]
 struct Theme {
@@ -128,8 +126,6 @@ fn apply_theme_struct(ui: &KryptosApp, t: &Theme) {
     p.set_matrix_text(t.c3);
     p.set_matrix_warn(t.c4);
 }
-
-// ─────────────────────────── Утилиты ───────────────────────────
 
 fn qr_image(data: &str) -> slint::Image {
     use qrcode::{Color, QrCode};
@@ -305,11 +301,10 @@ fn add_system_message(
 }
 
 // ─────────────────────────── run ───────────────────────────
-#[rustfmt::skip]
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ui = KryptosApp::new()?;
 
-    // ── темы ──
     let themes = Rc::new(RefCell::new(default_themes()));
     {
         let list = themes.borrow();
@@ -318,7 +313,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     ui.global::<Palette>().set_theme_index(3);
 
-    // ── профиль ──
     ui.set_my_name("anon".into());
     ui.set_my_avatar_letter("K".into());
     ui.set_my_avatar_color(random_color());
@@ -331,84 +325,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let lan_networks: Arc<Mutex<Vec<LanNetwork>>> = Arc::new(Mutex::new(Vec::new()));
     ui.set_lan_networks(networks_to_model(&[]));
 
-    // ── чаты и истории ──
-    let chats_original = Rc::new(VecModel::from(vec![
-        ChatData {
-            name: "Алиса".into(),
-            last_message: "Скинь ключ, плиз 🔑".into(),
-            time: "12:40".into(),
-            unread: 2,
-            avatar_letter: "А".into(),
-            avatar_color: slint::Color::from_rgb_u8(0xE1, 0x70, 0x55),
-            is_group: false,
-            members: ModelRc::default(),
-            is_admin: false,
-            avatar_image: slint::Image::default(),
-            peer_id: "".into(),
-        },
-        ChatData {
-            name: "Борис".into(),
-            last_message: "Готово, зашифровал".into(),
-            time: "11:15".into(),
-            unread: 0,
-            avatar_letter: "Б".into(),
-            avatar_color: slint::Color::from_rgb_u8(0x6C, 0x9B, 0xD8),
-            is_group: false,
-            members: ModelRc::default(),
-            is_admin: false,
-            avatar_image: slint::Image::default(),
-            peer_id: "".into(),
-        },
-        ChatData {
-            name: "Kryptos Group".into(),
-            last_message: "Новый peer подключился".into(),
-            time: "вчера".into(),
-            unread: 5,
-            avatar_letter: "K".into(),
-            avatar_color: slint::Color::from_rgb_u8(0x00, 0xB8, 0x84),
-            is_group: true,
-            members: ModelRc::from(Rc::new(VecModel::from(vec![
-                SharedString::from("Вы"),
-                SharedString::from("Алиса"),
-                SharedString::from("Борис"),
-            ]))),
-            is_admin: true,
-            avatar_image: slint::Image::default(),
-            peer_id: "".into(),
-        },
-    ]));
-
+    let chats_original: Rc<VecModel<ChatData>> = Rc::new(VecModel::default());
     let chats_filtered = Rc::new(FilterModel::new(chats_original.clone(), |_| true));
     ui.set_chats(slint::ModelRc::new(chats_filtered));
 
-    let _yesterday = Local::now() - Duration::days(1);
-    let two_days_ago = Local::now() - Duration::days(2);
-    let use_ts = false;
-    let mut histories_map: HashMap<String, Rc<VecModel<MessageData>>> = HashMap::new();
-    histories_map.insert(
-        "Алиса".into(),
-        Rc::new(VecModel::from(vec![
-            make_message_at("Это было два дня назад", false, "Алиса", false, two_days_ago, use_ts),
-            make_message("Привет 👋", false, "Алиса", false, use_ts),
-        ])),
-    );
-    histories_map.insert(
-        "Борис".into(),
-        Rc::new(VecModel::from(vec![
-            make_message("Слушай, зашифровал файл", true, "Вы", false, use_ts),
-            make_message("Готово, зашифровал", false, "Борис", false, use_ts),
-        ])),
-    );
-    histories_map.insert(
-        "Kryptos Group".into(),
-        Rc::new(VecModel::from(vec![
-            make_message("Всем привет", false, "Алиса", true, use_ts),
-            make_message("Новый peer подключился", false, "Система", true, use_ts),
-        ])),
-    );
-    let histories: Histories = Rc::new(RefCell::new(histories_map));
+    let histories: Histories = Rc::new(RefCell::new(HashMap::new()));
 
-    // ── канал событий UI ──
     let (ui_tx, ui_rx) = std::sync::mpsc::channel::<UiEvent>();
 
     // ── mDNS + request_response ──
@@ -452,7 +374,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         });
     });
 
-    // ── UI-таймер: опрашивает канал ──
     let ui_weak_timer = ui.as_weak();
     let chats_timer = chats_original.clone();
     let histories_timer = histories.clone();
@@ -503,7 +424,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     .clone()
                             };
                             let mut msgs: Vec<MessageData> = history.iter().collect();
-                            msgs.push(make_message(&text, false, &from, false, ui.get_use_timestamp()));
+                            msgs.push(make_message(
+                                &text,
+                                false,
+                                &from,
+                                false,
+                                ui.get_use_timestamp(),
+                            ));
                             history.set_vec(msgs);
 
                             all[idx].last_message = text.into();
@@ -525,7 +452,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
 
-    // ── поиск ──
     let ui_weak = ui.as_weak();
     let chats_for_search = chats_original.clone();
     ui.on_search_changed(move |query| {
@@ -535,13 +461,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if q.is_empty() {
                     return true;
                 }
-                chat.name.to_lowercase().contains(&q) || chat.last_message.to_lowercase().contains(&q)
+                chat.name.to_lowercase().contains(&q)
+                    || chat.last_message.to_lowercase().contains(&q)
             });
             ui.set_chats(slint::ModelRc::new(filtered));
         }
     });
 
-    // ── темы ──
     let ui_weak = ui.as_weak();
     let themes_clone = themes.clone();
     ui.on_theme_changed(move |index| {
@@ -599,31 +525,32 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ui_weak = ui.as_weak();
     ui.on_hex_changed(move |slot, hex| {
         if let Some(ui) = ui_weak.upgrade()
-            && let Some(color) = parse_hex(&hex) {
-                match slot {
-                    0 => {
-                        ui.set_te_c1(color);
-                        ui.set_te_c1_hex(hex);
-                    }
-                    1 => {
-                        ui.set_te_c2(color);
-                        ui.set_te_c2_hex(hex);
-                    }
-                    2 => {
-                        ui.set_te_c3(color);
-                        ui.set_te_c3_hex(hex);
-                    }
-                    3 => {
-                        ui.set_te_c4(color);
-                        ui.set_te_c4_hex(hex);
-                    }
-                    4 => {
-                        ui.set_te_c5(color);
-                        ui.set_te_c5_hex(hex);
-                    }
-                    _ => {}
+            && let Some(color) = parse_hex(&hex)
+        {
+            match slot {
+                0 => {
+                    ui.set_te_c1(color);
+                    ui.set_te_c1_hex(hex);
                 }
+                1 => {
+                    ui.set_te_c2(color);
+                    ui.set_te_c2_hex(hex);
+                }
+                2 => {
+                    ui.set_te_c3(color);
+                    ui.set_te_c3_hex(hex);
+                }
+                3 => {
+                    ui.set_te_c4(color);
+                    ui.set_te_c4_hex(hex);
+                }
+                4 => {
+                    ui.set_te_c5(color);
+                    ui.set_te_c5_hex(hex);
+                }
+                _ => {}
             }
+        }
     });
 
     let ui_weak = ui.as_weak();
@@ -637,7 +564,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 list.push(new_theme.clone());
             }
-            let idx = if index >= 0 { index as usize } else { list.len() - 1 };
+            let idx = if index >= 0 {
+                index as usize
+            } else {
+                list.len() - 1
+            };
             apply_theme_struct(&ui, &new_theme);
             ui.global::<Palette>().set_theme_index(idx as i32);
             ui.set_theme_list(themes_to_model(&list));
@@ -673,7 +604,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_peer_id(peer_id.into());
     ui.set_qr_code(qr_image(peer_id));
 
-    // ── профиль ──
     let ui_weak = ui.as_weak();
     ui.on_open_profile(move || {
         if let Some(ui) = ui_weak.upgrade() {
@@ -702,51 +632,52 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             && let Some(path) = rfd::FileDialog::new()
                 .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
                 .pick_file()
-                && let Ok(img) = slint::Image::load_from_path(&path) {
-                    ui.set_my_avatar_image(img);
-                }
+            && let Ok(img) = slint::Image::load_from_path(&path)
+        {
+            ui.set_my_avatar_image(img);
+        }
     });
 
-    // ── открытие чата ──
     let ui_weak = ui.as_weak();
     let chats_clone = chats_original.clone();
     let histories_clone = histories.clone();
     ui.on_open_chat(move |index| {
         if let Some(ui) = ui_weak.upgrade() {
             let filtered = ui.get_chats();
-            if index >= 0 && (index as usize) < filtered.row_count()
-                && let Some(chat) = filtered.row_data(index as usize) {
-                    let name = chat.name.to_string();
-                    for i in 0..chats_clone.row_count() {
-                        if let Some(mut c) = chats_clone.row_data(i)
-                            && c.name == name {
-                                c.unread = 0;
-                                chats_clone.set_row_data(i, c);
-                                break;
-                            }
+            if index >= 0
+                && (index as usize) < filtered.row_count()
+                && let Some(chat) = filtered.row_data(index as usize)
+            {
+                let name = chat.name.to_string();
+                for i in 0..chats_clone.row_count() {
+                    if let Some(mut c) = chats_clone.row_data(i)
+                        && c.name == name
+                    {
+                        c.unread = 0;
+                        chats_clone.set_row_data(i, c);
+                        break;
                     }
-                    if let Some(history) = histories_clone.borrow().get(&name) {
-                        ui.set_messages(history.clone().into());
-                        ui.set_last_message_index(history.row_count() as i32 - 1);
-                        ui.invoke_scroll_to_bottom();
-                    } else {
-                        ui.set_messages(Rc::new(VecModel::default()).into());
-                    }
-                    ui.set_active_chat(index);
-                    ui.set_chat_title(name.into());
-                    ui.set_chat_avatar_letter(chat.avatar_letter.clone());
-                    ui.set_chat_avatar_color(chat.avatar_color);
-                    ui.set_chat_subtitle(
-                        if chat.is_group {
-                            format!("{} участников", chat.members.row_count()).into()
-                        } else {
-                            "в сети".into()
-                        },
-                    );
-                    ui.set_chat_is_group(chat.is_group);
-                    ui.set_chat_is_admin(chat.is_admin);
-                    ui.set_chat_members(chat.members.clone());
                 }
+                if let Some(history) = histories_clone.borrow().get(&name) {
+                    ui.set_messages(history.clone().into());
+                    ui.set_last_message_index(history.row_count() as i32 - 1);
+                    ui.invoke_scroll_to_bottom();
+                } else {
+                    ui.set_messages(Rc::new(VecModel::default()).into());
+                }
+                ui.set_active_chat(index);
+                ui.set_chat_title(name.into());
+                ui.set_chat_avatar_letter(chat.avatar_letter.clone());
+                ui.set_chat_avatar_color(chat.avatar_color);
+                ui.set_chat_subtitle(if chat.is_group {
+                    format!("{} участников", chat.members.row_count()).into()
+                } else {
+                    "в сети".into()
+                });
+                ui.set_chat_is_group(chat.is_group);
+                ui.set_chat_is_admin(chat.is_admin);
+                ui.set_chat_members(chat.members.clone());
+            }
         }
     });
 
@@ -757,7 +688,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── настройки ──
     let ui_weak = ui.as_weak();
     ui.on_open_settings(move || {
         if let Some(ui) = ui_weak.upgrade() {
@@ -771,7 +701,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── переключатели ──
     let ui_weak = ui.as_weak();
     ui.on_toggle_timestamp(move |v| {
         if let Some(ui) = ui_weak.upgrade() {
@@ -802,7 +731,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── LAN: обновить / одобрить / блокировать ──
     let ui_weak = ui.as_weak();
     ui.on_refresh_lan(move || {
         if let Some(ui) = ui_weak.upgrade() {
@@ -853,7 +781,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── переименование ──
     let ui_weak = ui.as_weak();
     let chats_clone = chats_original.clone();
     let histories_clone = histories.clone();
@@ -861,12 +788,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(ui) = ui_weak.upgrade() {
             for i in 0..chats_clone.row_count() {
                 if let Some(mut c) = chats_clone.row_data(i)
-                    && c.name == old_name {
-                        c.name = new_name.clone();
-                        c.avatar_letter = first_letter(&new_name).into();
-                        chats_clone.set_row_data(i, c);
-                        break;
-                    }
+                    && c.name == old_name
+                {
+                    c.name = new_name.clone();
+                    c.avatar_letter = first_letter(&new_name).into();
+                    chats_clone.set_row_data(i, c);
+                    break;
+                }
             }
             let mut map = histories_clone.borrow_mut();
             if let Some(hist) = map.remove(&old_name.to_string()) {
@@ -876,7 +804,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── вложения ──
     let ui_weak = ui.as_weak();
     let h = histories.clone();
     let c = chats_original.clone();
@@ -902,7 +829,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── отправка ──
     let ui_weak = ui.as_weak();
     let histories_clone = histories.clone();
     let chats_clone = chats_original.clone();
@@ -931,7 +857,13 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .clone()
         };
         let mut msgs: Vec<MessageData> = history.iter().collect();
-        msgs.push(make_message(&text, true, &ui.get_my_name(), is_group, use_ts));
+        msgs.push(make_message(
+            &text,
+            true,
+            &ui.get_my_name(),
+            is_group,
+            use_ts,
+        ));
         history.set_vec(msgs);
 
         ui.set_last_message_index(history.row_count() as i32 - 1);
@@ -939,16 +871,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
         // отправка по LAN — по peer_id
         if !peer_id.is_empty()
-            && let Ok(pid) = peer_id.parse::<kryptos_net::PeerId>() {
-                let tx = net_handle_clone.tx_send.clone();
-                let txt = text.clone();
-                std::thread::spawn(move || {
-                    let rt = tokio::runtime::Runtime::new().unwrap();
-                    rt.block_on(async move {
-                        tx.send((pid, txt)).await.ok();
-                    });
+            && let Ok(pid) = peer_id.parse::<kryptos_net::PeerId>()
+        {
+            let tx = net_handle_clone.tx_send.clone();
+            let txt = text.clone();
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Runtime::new().unwrap();
+                rt.block_on(async move {
+                    tx.send((pid, txt)).await.ok();
                 });
-            }
+            });
+        }
 
         let mut all: Vec<ChatData> = chats_clone.iter().collect();
         if let Some(pos) = all.iter().position(|c| c.name == name) {
@@ -973,7 +906,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_input_text("".into());
     });
 
-    // ── создание группы ──
     let ui_weak = ui.as_weak();
     let chats_clone = chats_original.clone();
     ui.on_create_group(move |name| {
@@ -1000,14 +932,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if q.is_empty() {
                     return true;
                 }
-                chat.name.to_lowercase().contains(&q) || chat.last_message.to_lowercase().contains(&q)
+                chat.name.to_lowercase().contains(&q)
+                    || chat.last_message.to_lowercase().contains(&q)
             });
             ui.set_chats(slint::ModelRc::new(filtered_new));
             ui.set_show_new_group(false);
         }
     });
 
-    // ── добавление друга по имени/peer_id ──
     let ui_weak = ui.as_weak();
     let chats_clone = chats_original.clone();
     let lan_clone = lan_networks.clone();
@@ -1051,27 +983,30 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if q.is_empty() {
                     return true;
                 }
-                chat.name.to_lowercase().contains(&q) || chat.last_message.to_lowercase().contains(&q)
+                chat.name.to_lowercase().contains(&q)
+                    || chat.last_message.to_lowercase().contains(&q)
             });
             ui.set_chats(slint::ModelRc::new(filtered_new));
             ui.set_show_add_friend(false);
         }
     });
 
-    // ── удаление участника ──
     let ui_weak = ui.as_weak();
     let chats_clone = chats_original.clone();
     ui.on_remove_member(move |chat_name, member| {
         if let Some(ui) = ui_weak.upgrade() {
             for i in 0..chats_clone.row_count() {
                 if let Some(mut c) = chats_clone.row_data(i)
-                    && c.name == chat_name && c.is_group && c.is_admin {
-                        let mut members: Vec<SharedString> = c.members.iter().collect();
-                        members.retain(|m| m.as_str() != member.as_str());
-                        c.members = ModelRc::from(Rc::new(VecModel::from(members)));
-                        chats_clone.set_row_data(i, c);
-                        break;
-                    }
+                    && c.name == chat_name
+                    && c.is_group
+                    && c.is_admin
+                {
+                    let mut members: Vec<SharedString> = c.members.iter().collect();
+                    members.retain(|m| m.as_str() != member.as_str());
+                    c.members = ModelRc::from(Rc::new(VecModel::from(members)));
+                    chats_clone.set_row_data(i, c);
+                    break;
+                }
             }
             if let Some(chat) = chats_clone.iter().find(|c| c.name == chat_name) {
                 ui.set_chat_members(chat.members.clone());
@@ -1080,7 +1015,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // ── загрузка ──
     let ui_weak = ui.as_weak();
     ui.on_start_boot(move || {
         let ui = ui_weak.unwrap();

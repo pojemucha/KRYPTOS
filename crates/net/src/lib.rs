@@ -1,3 +1,4 @@
+#![allow(unreachable_code)]
 use async_trait::async_trait;
 use futures::{AsyncReadExt, AsyncWriteExt, StreamExt};
 use libp2p::{
@@ -84,7 +85,7 @@ impl request_response::Codec for ChatCodec {
         Ok(())
     }
 }
-
+#[allow(unreachable_code)]
 #[derive(NetworkBehaviour)]
 pub struct ChatBehaviour {
     pub mdns: mdns::tokio::Behaviour,
@@ -143,7 +144,7 @@ pub fn spawn_mdns_scanner() -> (tokio::sync::mpsc::Receiver<NetEvent>, NetHandle
                 })
                 .unwrap()
                 .with_swarm_config(|cfg| {
-                    cfg.with_idle_connection_timeout(Duration::from_secs(600)) // держим соединение 10 минут
+                    cfg.with_idle_connection_timeout(Duration::from_secs(600))
                 })
                 .build();
 
