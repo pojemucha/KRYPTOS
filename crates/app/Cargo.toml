@@ -1,5 +1,12 @@
 [package]
-name = "kryptos"
+name = "kryptos-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[[bin]]
+name = "kryptos"
+path = "src/main.rs"
+
+[dependencies]
+kryptos-ui = { path = "../ui" }

@@ -3,3 +3,20 @@ name = "kryptos-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "build.rs"
+
+[lib]
+name = "kryptos_ui"
+path = "src/lib.rs"
+
+[dependencies]
+slint = { workspace = true }
+qrcode = { workspace = true }
+chrono = { workspace = true }
+rfd = "0.18.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+kryptos-net = { path = "../net" }
+tokio = { version = "1", features = ["sync"] }
+
+[build-dependencies]
+slint-build = { workspace = true }
