@@ -26,6 +26,7 @@ export struct ChatData {
     members: [string],
     is-admin: bool,
     avatar-image: image,
+    peer-id: string,
 }
 
 export struct ThemeData {
@@ -119,7 +120,7 @@ component MatrixColumn inherits Rectangle {
         spacing: 6px; alignment: LayoutAlignment.start;
         for i in 12: Text {
             text: chars[Math.mod(seed + i * 7 + tick / 3, chars.length)];
-            color: i == 0 ? white : Palette.matrix-green;
+            color: Palette.matrix-green;
             font-size: 14px; horizontal-alignment: TextHorizontalAlignment.center;
             opacity: i == 0 ? 1.0 : 1.0 - i * 0.07;
         }

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-libp2p = { version = "0.56", default-features = false, features = ["mdns", "tokio", "tcp", "noise", "yamux"] }
+libp2p = { version = "0.56", default-features = false, features = ["mdns", "tokio", "tcp", "noise", "yamux", "request-response","identify", "macros"] }
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"
+async-trait = "0.1"
