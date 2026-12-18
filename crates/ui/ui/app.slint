@@ -2,6 +2,7 @@ import { LineEdit, ScrollView, ListView } from "std-widgets.slint";
 
 export struct MessageData {
     text: string,
+    styled: styled-text,
     outgoing: bool,
     display-date: string,
     sender: string,
@@ -473,11 +474,10 @@ component MessageBubble inherits Rectangle {
                     font-size: 11px;
                 }
 
-                Text {
-                    text: root.data.text;
-                    color: root.data.outgoing ? Palette.matrix-text : Palette.matrix-dim;
-                    wrap: word-wrap;
-                    font-size: 14px;
+                StyledText {
+                    text: root.data.styled;
+                    default-color: root.data.outgoing ? Palette.matrix-text : Palette.matrix-dim;
+                    default-font-size: 14px;
                 }
 
                 if !root.data.is-group : Text {

@@ -11,41 +11,161 @@ use std::sync::{Arc, Mutex};
 
 type Histories = Rc<RefCell<HashMap<String, Rc<VecModel<MessageData>>>>>;
 
+#[derive(Debug, PartialEq, Eq)]
 enum UiEvent {
     LanChanged,
     MessageReceived { from: String, text: String },
 }
 
-// ─────────────────────────── SQLite ───────────────────────────
+// ─────────────────────────── Trusted store ───────────────────────────
 
-fn init_db() -> Connection {
-    let conn = Connection::open("kryptos_lan.db").expect("db");
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS trusted_networks (
-            peer_id TEXT PRIMARY KEY,
-            trusted INTEGER NOT NULL DEFAULT 0
-        );",
-    )
-    .ok();
-    conn
+trait TrustedStore {
+    fn is_trusted(&self, peer_id: &str) -> bool;
+    fn set_trusted(&self, peer_id: &str, trusted: bool);
 }
 
-fn is_trusted(conn: &Connection, peer_id: &str) -> bool {
-    conn.query_row(
-        "SELECT trusted FROM trusted_networks WHERE peer_id = ?1",
-        [peer_id],
-        |row| row.get::<_, i32>(0),
-    )
-    .unwrap_or(0)
-        == 1
+struct SqliteTrustedStore {
+    conn: Connection,
 }
 
-fn set_trusted(conn: &Connection, peer_id: &str, trusted: bool) {
-    conn.execute(
-        "INSERT OR REPLACE INTO trusted_networks (peer_id, trusted) VALUES (?1, ?2)",
-        rusqlite::params![peer_id, if trusted { 1 } else { 0 }],
-    )
-    .ok();
+impl SqliteTrustedStore {
+    fn open(path: &str) -> Self {
+        Self::from_connection(Connection::open(path).expect("db"))
+    }
+
+    #[cfg(test)]
+    fn in_memory() -> Self {
+        Self::from_connection(Connection::open_in_memory().expect("in-memory db"))
+    }
+
+    fn from_connection(conn: Connection) -> Self {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS trusted_networks (
+                peer_id TEXT PRIMARY KEY,
+                trusted INTEGER NOT NULL DEFAULT 0
+            );",
+        )
+        .ok();
+        Self { conn }
+    }
+}
+
+impl TrustedStore for SqliteTrustedStore {
+    fn is_trusted(&self, peer_id: &str) -> bool {
+        self.conn
+            .query_row(
+                "SELECT trusted FROM trusted_networks WHERE peer_id = ?1",
+                [peer_id],
+                |row| row.get::<_, i32>(0),
+            )
+            .unwrap_or(0)
+            == 1
+    }
+
+    fn set_trusted(&self, peer_id: &str, trusted: bool) {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO trusted_networks (peer_id, trusted) VALUES (?1, ?2)",
+                rusqlite::params![peer_id, if trusted { 1 } else { 0 }],
+            )
+            .ok();
+    }
+}
+
+// ─────────────────────────── Net event handling ───────────────────────────
+
+trait EventSink {
+    fn emit(&mut self, event: UiEvent);
+}
+
+struct ChannelEventSink(std::sync::mpsc::Sender<UiEvent>);
+
+impl EventSink for ChannelEventSink {
+    fn emit(&mut self, event: UiEvent) {
+        let _ = self.0.send(event);
+    }
+}
+
+fn handle_net_event(
+    event: NetEvent,
+    networks: &mut Vec<LanNetwork>,
+    store: &dyn TrustedStore,
+    sink: &mut dyn EventSink,
+) {
+    match event {
+        NetEvent::PeerDiscovered { peer_id, addr } => {
+            if !networks.iter().any(|n| n.peer_id == peer_id.as_str()) {
+                networks.push(LanNetwork {
+                    peer_id: peer_id.clone().into(),
+                    ssid: format!("Peer-{}", &peer_id[..8.min(peer_id.len())]).into(),
+                    ip: addr.into(),
+                    trusted: store.is_trusted(&peer_id),
+                });
+            }
+            sink.emit(UiEvent::LanChanged);
+        }
+        NetEvent::PeerExpired { peer_id } => {
+            networks.retain(|n| n.peer_id.as_str() != peer_id.as_str());
+            sink.emit(UiEvent::LanChanged);
+        }
+        NetEvent::MessageReceived { from, text } => {
+            sink.emit(UiEvent::MessageReceived { from, text });
+        }
+    }
+}
+
+fn apply_network_decision(
+    store: &dyn TrustedStore,
+    networks: &mut Vec<LanNetwork>,
+    idx: i32,
+    approve: bool,
+) -> bool {
+    if idx < 0 || (idx as usize) >= networks.len() {
+        return false;
+    }
+    let idx = idx as usize;
+    if approve {
+        networks[idx].trusted = true;
+        store.set_trusted(networks[idx].peer_id.as_str(), true);
+    } else {
+        let peer_id = networks[idx].peer_id.to_string();
+        networks.remove(idx);
+        store.set_trusted(&peer_id, false);
+    }
+    true
+}
+
+// ─────────────────────────── LAN transport ───────────────────────────
+
+trait MessageTransport {
+    fn send(&mut self, peer: kryptos_net::PeerId, text: String);
+}
+
+struct LanChannelTransport {
+    tx: tokio::sync::mpsc::Sender<(kryptos_net::PeerId, String)>,
+}
+
+impl MessageTransport for LanChannelTransport {
+    fn send(&mut self, peer: kryptos_net::PeerId, text: String) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(async move {
+                tx.send((peer, text)).await.ok();
+            });
+        });
+    }
+}
+
+fn dispatch_lan_message(peer_id: &str, text: &str, transport: &mut dyn MessageTransport) -> bool {
+    if peer_id.is_empty() {
+        return false;
+    }
+    let Ok(pid) = peer_id.parse::<kryptos_net::PeerId>() else {
+        return false;
+    };
+    transport.send(pid, text.to_string());
+    true
 }
 
 #[derive(Clone)]
@@ -216,6 +336,13 @@ fn format_message_time_at(
     }
 }
 
+/// Renders message text as styled text, parsing Markdown when possible.
+/// Falls back to plain text so unsupported markup is shown as-is.
+fn styled_message_text(text: &str) -> slint::StyledText {
+    slint::StyledText::from_markdown(text)
+        .unwrap_or_else(|_| slint::StyledText::from_plain_text(text))
+}
+
 fn make_message_at(
     text: &str,
     outgoing: bool,
@@ -226,6 +353,7 @@ fn make_message_at(
 ) -> MessageData {
     MessageData {
         text: text.into(),
+        styled: styled_message_text(text),
         outgoing,
         display_date: format_message_time_at(dt, Local::now(), use_timestamp).into(),
         sender: sender.into(),
@@ -343,33 +471,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
-            let conn = init_db();
+            let store = SqliteTrustedStore::open("kryptos_lan.db");
+            let mut sink = ChannelEventSink(tx_for_thread);
             while let Some(event) = rx.recv().await {
-                match event {
-                    NetEvent::PeerDiscovered { peer_id, addr } => {
-                        let trusted = is_trusted(&conn, &peer_id);
-                        let mut list = lan_for_mdns.lock().unwrap();
-                        if !list.iter().any(|n| n.peer_id == peer_id.as_str()) {
-                            list.push(LanNetwork {
-                                peer_id: peer_id.clone().into(),
-                                ssid: format!("Peer-{}", &peer_id[..8.min(peer_id.len())]).into(),
-                                ip: addr.into(),
-                                trusted,
-                            });
-                        }
-                        drop(list);
-                        let _ = tx_for_thread.send(UiEvent::LanChanged);
-                    }
-                    NetEvent::PeerExpired { peer_id } => {
-                        let mut list = lan_for_mdns.lock().unwrap();
-                        list.retain(|n| n.peer_id.as_str() != peer_id.as_str());
-                        drop(list);
-                        let _ = tx_for_thread.send(UiEvent::LanChanged);
-                    }
-                    NetEvent::MessageReceived { from, text } => {
-                        let _ = tx_for_thread.send(UiEvent::MessageReceived { from, text });
-                    }
-                }
+                let mut list = lan_for_mdns.lock().unwrap();
+                handle_net_event(event, &mut list, &store, &mut sink);
             }
         });
     });
@@ -742,11 +848,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let lan_clone = lan_networks.clone();
     ui.on_approve_network(move |idx| {
         if let Some(ui) = ui_weak.upgrade() {
+            let store = SqliteTrustedStore::open("kryptos_lan.db");
             let mut list = lan_clone.lock().unwrap();
-            if idx >= 0 && (idx as usize) < list.len() {
-                list[idx as usize].trusted = true;
-                let conn = init_db();
-                set_trusted(&conn, list[idx as usize].peer_id.as_str(), true);
+            if apply_network_decision(&store, &mut list, idx, true) {
                 ui.set_lan_networks(networks_to_model(&list));
             }
         }
@@ -756,12 +860,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let lan_clone = lan_networks.clone();
     ui.on_block_network(move |idx| {
         if let Some(ui) = ui_weak.upgrade() {
+            let store = SqliteTrustedStore::open("kryptos_lan.db");
             let mut list = lan_clone.lock().unwrap();
-            if idx >= 0 && (idx as usize) < list.len() {
-                let pid = list[idx as usize].peer_id.clone();
-                list.remove(idx as usize);
-                let conn = init_db();
-                set_trusted(&conn, pid.as_str(), false);
+            if apply_network_decision(&store, &mut list, idx, false) {
                 ui.set_lan_networks(networks_to_model(&list));
             }
         }
@@ -870,18 +971,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         ui.invoke_scroll_to_bottom();
 
         // отправка по LAN — по peer_id
-        if !peer_id.is_empty()
-            && let Ok(pid) = peer_id.parse::<kryptos_net::PeerId>()
-        {
-            let tx = net_handle_clone.tx_send.clone();
-            let txt = text.clone();
-            std::thread::spawn(move || {
-                let rt = tokio::runtime::Runtime::new().unwrap();
-                rt.block_on(async move {
-                    tx.send((pid, txt)).await.ok();
-                });
-            });
-        }
+        let mut transport = LanChannelTransport {
+            tx: net_handle_clone.tx_send.clone(),
+        };
+        dispatch_lan_message(&peer_id, &text, &mut transport);
 
         let mut all: Vec<ChatData> = chats_clone.iter().collect();
         if let Some(pos) = all.iter().position(|c| c.name == name) {
@@ -1044,4 +1137,364 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     ui.run()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    // ─────────────────────────── Unit tests ───────────────────────────
+
+    #[test]
+    fn parse_hex_parses_valid_colors() {
+        let c = parse_hex(" #03D26F ").expect("valid hex");
+        assert_eq!((c.red(), c.green(), c.blue()), (0x03, 0xD2, 0x6F));
+
+        let c = parse_hex("000000").expect("valid hex without hash");
+        assert_eq!((c.red(), c.green(), c.blue()), (0, 0, 0));
+    }
+
+    #[test]
+    fn parse_hex_rejects_malformed_colors() {
+        assert!(parse_hex("").is_none());
+        assert!(parse_hex("#12345").is_none());
+        assert!(parse_hex("#12345G").is_none());
+    }
+
+    #[test]
+    fn format_message_time_today_uses_hours_minutes() {
+        let now = Local
+            .with_ymd_and_hms(2026, 12, 17, 12, 0, 0)
+            .single()
+            .unwrap();
+        let dt = Local
+            .with_ymd_and_hms(2026, 12, 17, 10, 30, 0)
+            .single()
+            .unwrap();
+        assert_eq!(format_message_time_at(dt, now, false), "10:30");
+    }
+
+    #[test]
+    fn format_message_time_other_day_includes_date() {
+        let now = Local
+            .with_ymd_and_hms(2026, 12, 17, 12, 0, 0)
+            .single()
+            .unwrap();
+        let dt = Local
+            .with_ymd_and_hms(2026, 12, 16, 9, 5, 0)
+            .single()
+            .unwrap();
+        assert_eq!(format_message_time_at(dt, now, false), "16.12 09:05");
+    }
+
+    #[test]
+    fn format_message_time_use_timestamp_returns_unix() {
+        let now = Local
+            .with_ymd_and_hms(2026, 12, 17, 12, 0, 0)
+            .single()
+            .unwrap();
+        let dt = Local
+            .with_ymd_and_hms(2026, 12, 16, 9, 5, 0)
+            .single()
+            .unwrap();
+        assert_eq!(
+            format_message_time_at(dt, now, true),
+            dt.timestamp().to_string()
+        );
+    }
+
+    #[test]
+    fn styled_message_text_parses_supported_markdown() {
+        let styled = styled_message_text("**bold** и *курсив*");
+        assert_eq!(
+            styled,
+            slint::StyledText::from_markdown("**bold** и *курсив*").unwrap()
+        );
+    }
+
+    #[test]
+    fn styled_message_text_falls_back_to_plain_text_for_unsupported_markdown() {
+        // Заголовки не поддерживаются парсером StyledText — текст должен
+        // отобразиться как есть, без паники.
+        let styled = styled_message_text("# заголовок");
+        assert_eq!(styled, slint::StyledText::from_plain_text("# заголовок"));
+    }
+
+    #[test]
+    fn make_message_fills_styled_and_plain_text() {
+        let msg = make_message("**привет**", true, "me", false, false);
+        assert_eq!(msg.text.as_str(), "**привет**");
+        assert_eq!(
+            msg.styled,
+            slint::StyledText::from_markdown("**привет**").unwrap()
+        );
+        assert!(msg.outgoing);
+    }
+
+    #[test]
+    fn sqlite_trusted_store_persists_and_reads_trust() {
+        let store = SqliteTrustedStore::in_memory();
+        assert!(!store.is_trusted("peer-a"));
+
+        store.set_trusted("peer-a", true);
+        assert!(store.is_trusted("peer-a"));
+
+        store.set_trusted("peer-a", false);
+        assert!(!store.is_trusted("peer-a"));
+    }
+
+    // ─────────────────────────── Mock objects ───────────────────────────
+
+    struct MockTrustedStore {
+        trusted: RefCell<HashMap<String, bool>>,
+    }
+
+    impl MockTrustedStore {
+        fn new() -> Self {
+            Self {
+                trusted: RefCell::new(HashMap::new()),
+            }
+        }
+
+        fn with_trusted(peer_id: &str) -> Self {
+            let store = Self::new();
+            store.set_trusted(peer_id, true);
+            store
+        }
+    }
+
+    impl TrustedStore for MockTrustedStore {
+        fn is_trusted(&self, peer_id: &str) -> bool {
+            self.trusted.borrow().get(peer_id).copied().unwrap_or(false)
+        }
+
+        fn set_trusted(&self, peer_id: &str, trusted: bool) {
+            self.trusted
+                .borrow_mut()
+                .insert(peer_id.to_string(), trusted);
+        }
+    }
+
+    struct MockEventSink {
+        events: Vec<UiEvent>,
+    }
+
+    impl MockEventSink {
+        fn new() -> Self {
+            Self { events: Vec::new() }
+        }
+    }
+
+    impl EventSink for MockEventSink {
+        fn emit(&mut self, event: UiEvent) {
+            self.events.push(event);
+        }
+    }
+
+    struct MockTransport {
+        sent: Vec<(kryptos_net::PeerId, String)>,
+    }
+
+    impl MockTransport {
+        fn new() -> Self {
+            Self { sent: Vec::new() }
+        }
+    }
+
+    impl MessageTransport for MockTransport {
+        fn send(&mut self, peer: kryptos_net::PeerId, text: String) {
+            self.sent.push((peer, text));
+        }
+    }
+
+    fn lan_network(peer_id: &str, trusted: bool) -> LanNetwork {
+        LanNetwork {
+            peer_id: peer_id.into(),
+            ssid: format!("Peer-{}", &peer_id[..8.min(peer_id.len())]).into(),
+            ip: "/ip4/10.0.0.2/tcp/4001".into(),
+            trusted,
+        }
+    }
+
+    // ─────────────────────────── Mock-based tests ───────────────────────────
+
+    #[test]
+    fn handle_discovered_peer_adds_network_and_emits_change() {
+        let store = MockTrustedStore::new();
+        let mut sink = MockEventSink::new();
+        let mut networks = Vec::new();
+        let peer = kryptos_net::random_peer_id().to_string();
+
+        handle_net_event(
+            NetEvent::PeerDiscovered {
+                peer_id: peer.clone(),
+                addr: "/ip4/192.168.1.10/tcp/4001".into(),
+            },
+            &mut networks,
+            &store,
+            &mut sink,
+        );
+
+        assert_eq!(networks.len(), 1);
+        assert_eq!(networks[0].peer_id.as_str(), peer.as_str());
+        assert_eq!(
+            networks[0].ssid.as_str(),
+            format!("Peer-{}", &peer[..8]).as_str()
+        );
+        assert_eq!(networks[0].ip.as_str(), "/ip4/192.168.1.10/tcp/4001");
+        assert!(!networks[0].trusted);
+        assert_eq!(sink.events, vec![UiEvent::LanChanged]);
+    }
+
+    #[test]
+    fn handle_discovered_peer_uses_trusted_flag_from_store() {
+        let peer = kryptos_net::random_peer_id().to_string();
+        let store = MockTrustedStore::with_trusted(&peer);
+        let mut sink = MockEventSink::new();
+        let mut networks = Vec::new();
+
+        handle_net_event(
+            NetEvent::PeerDiscovered {
+                peer_id: peer,
+                addr: "/ip4/10.0.0.2/tcp/1".into(),
+            },
+            &mut networks,
+            &store,
+            &mut sink,
+        );
+
+        assert!(networks[0].trusted);
+    }
+
+    #[test]
+    fn handle_discovered_peer_does_not_duplicate_existing() {
+        let peer = kryptos_net::random_peer_id().to_string();
+        let store = MockTrustedStore::new();
+        let mut sink = MockEventSink::new();
+        let mut networks = Vec::new();
+
+        for _ in 0..2 {
+            handle_net_event(
+                NetEvent::PeerDiscovered {
+                    peer_id: peer.clone(),
+                    addr: "/ip4/10.0.0.2/tcp/1".into(),
+                },
+                &mut networks,
+                &store,
+                &mut sink,
+            );
+        }
+
+        assert_eq!(networks.len(), 1);
+    }
+
+    #[test]
+    fn handle_expired_peer_removes_network_and_emits_change() {
+        let store = MockTrustedStore::new();
+        let mut sink = MockEventSink::new();
+        let mut networks = vec![lan_network("peer-a", false)];
+
+        handle_net_event(
+            NetEvent::PeerExpired {
+                peer_id: "peer-a".into(),
+            },
+            &mut networks,
+            &store,
+            &mut sink,
+        );
+
+        assert!(networks.is_empty());
+        assert_eq!(sink.events, vec![UiEvent::LanChanged]);
+    }
+
+    #[test]
+    fn handle_message_received_forwards_event() {
+        let store = MockTrustedStore::new();
+        let mut sink = MockEventSink::new();
+        let mut networks = Vec::new();
+
+        handle_net_event(
+            NetEvent::MessageReceived {
+                from: "peer-x".into(),
+                text: "привет".into(),
+            },
+            &mut networks,
+            &store,
+            &mut sink,
+        );
+
+        assert!(networks.is_empty());
+        assert_eq!(
+            sink.events,
+            vec![UiEvent::MessageReceived {
+                from: "peer-x".into(),
+                text: "привет".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn apply_approve_decision_marks_trusted_and_persists() {
+        let store = MockTrustedStore::new();
+        let mut networks = vec![lan_network("peer-a", false)];
+
+        let changed = apply_network_decision(&store, &mut networks, 0, true);
+
+        assert!(changed);
+        assert!(networks[0].trusted);
+        assert!(store.is_trusted("peer-a"));
+    }
+
+    #[test]
+    fn apply_block_decision_removes_network_and_persists_untrusted() {
+        let store = MockTrustedStore::with_trusted("peer-a");
+        let mut networks = vec![lan_network("peer-a", true), lan_network("peer-b", false)];
+
+        let changed = apply_network_decision(&store, &mut networks, 0, false);
+
+        assert!(changed);
+        assert_eq!(networks.len(), 1);
+        assert_eq!(networks[0].peer_id.as_str(), "peer-b");
+        assert!(!store.is_trusted("peer-a"));
+    }
+
+    #[test]
+    fn apply_decision_ignores_out_of_range_index() {
+        let store = MockTrustedStore::new();
+        let mut networks = vec![lan_network("peer-a", false)];
+
+        assert!(!apply_network_decision(&store, &mut networks, -1, true));
+        assert!(!apply_network_decision(&store, &mut networks, 5, true));
+
+        assert_eq!(networks.len(), 1);
+        assert!(!networks[0].trusted);
+    }
+
+    #[test]
+    fn dispatch_lan_message_sends_to_mock_transport_for_valid_peer_id() {
+        let peer = kryptos_net::random_peer_id();
+        let mut transport = MockTransport::new();
+
+        let sent = dispatch_lan_message(&peer.to_string(), "hello", &mut transport);
+
+        assert!(sent);
+        assert_eq!(transport.sent.len(), 1);
+        assert_eq!(transport.sent[0].0, peer);
+        assert_eq!(transport.sent[0].1, "hello");
+    }
+
+    #[test]
+    fn dispatch_lan_message_skips_invalid_or_empty_peer_id() {
+        let mut transport = MockTransport::new();
+
+        assert!(!dispatch_lan_message("", "hello", &mut transport));
+        assert!(!dispatch_lan_message(
+            "not-a-peer-id",
+            "hello",
+            &mut transport
+        ));
+
+        assert!(transport.sent.is_empty());
+    }
 }

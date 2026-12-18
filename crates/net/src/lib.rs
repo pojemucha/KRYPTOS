@@ -17,7 +17,12 @@ use std::time::Duration;
 
 pub use libp2p::PeerId;
 
-#[derive(Debug, Clone)]
+/// Generates a random local peer identity; useful for tests and demos.
+pub fn random_peer_id() -> PeerId {
+    identity::Keypair::generate_ed25519().public().to_peer_id()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatMessage {
     pub text: String,
 }
@@ -93,6 +98,7 @@ pub struct ChatBehaviour {
     pub chat: request_response::Behaviour<ChatCodec>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetEvent {
     PeerDiscovered { peer_id: String, addr: String },
     PeerExpired { peer_id: String },
@@ -286,4 +292,81 @@ pub fn spawn_mdns_scanner() -> (tokio::sync::mpsc::Receiver<NetEvent>, NetHandle
     });
 
     (rx_event, NetHandle { tx_send })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::io::Cursor;
+    use request_response::Codec;
+
+    fn protocol() -> StreamProtocol {
+        StreamProtocol::new("/kryptos/chat/1")
+    }
+
+    #[tokio::test]
+    async fn codec_round_trips_ascii_message() {
+        let mut writer = Cursor::new(Vec::new());
+        ChatCodec
+            .write_request(
+                &protocol(),
+                &mut writer,
+                ChatMessage {
+                    text: "hello lan".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        let bytes = writer.into_inner();
+        assert_eq!(bytes, b"hello lan".to_vec());
+
+        let mut reader = Cursor::new(bytes);
+        let message = ChatCodec
+            .read_request(&protocol(), &mut reader)
+            .await
+            .unwrap();
+        assert_eq!(
+            message,
+            ChatMessage {
+                text: "hello lan".to_string()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn codec_reads_utf8_text() {
+        let mut reader = Cursor::new("привет 👋".as_bytes().to_vec());
+        let message = ChatCodec
+            .read_request(&protocol(), &mut reader)
+            .await
+            .unwrap();
+        assert_eq!(message.text, "привет 👋");
+    }
+
+    #[tokio::test]
+    async fn codec_read_request_replaces_invalid_utf8() {
+        let mut reader = Cursor::new(vec![0xFF, 0xFE, b'o', b'k']);
+        let message = ChatCodec
+            .read_request(&protocol(), &mut reader)
+            .await
+            .unwrap();
+        assert!(message.text.contains('\u{FFFD}'));
+        assert!(message.text.ends_with("ok"));
+    }
+
+    #[tokio::test]
+    async fn codec_write_response_closes_stream_without_data() {
+        let mut writer = Cursor::new(Vec::new());
+        ChatCodec
+            .write_response(&protocol(), &mut writer, ())
+            .await
+            .unwrap();
+        assert!(writer.into_inner().is_empty());
+
+        let mut reader = Cursor::new(b"ignored".to_vec());
+        ChatCodec
+            .read_response(&protocol(), &mut reader)
+            .await
+            .unwrap();
+    }
 }

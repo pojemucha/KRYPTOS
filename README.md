@@ -21,3 +21,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```bash
 cargo test --workspace
 ```
+
+## Documentation
+- [TESTS.md](TESTS.md) — описание всех 20 тестов: 10 обычных (unit) и 10 с мок-объектами (`MockTrustedStore`, `MockEventSink`, `MockTransport`).
+- [IDEF0.md](IDEF0.md) — контекстная диаграмма IDEF0 (A-0): система как «чёрный ящик» с описанием входов, выходов, управления и механизмов (ICOM).
