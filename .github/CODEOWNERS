@@ -8,6 +8,7 @@
 # INFRASTRUCTURE & CI/CD
 # ==============================================================================
 
+/deny.toml                                                            @pojemucha
 /.github/                                                             @pojemucha
 Dockerfile*                                                           @pojemucha
 
